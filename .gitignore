@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Environment
+.env
+.env.*
+
+# Logs
+logs/
+*.log
+
+# Testing
+.pytest_cache/
+.ruff_cache/
+.coverage
