@@ -1,0 +1,98 @@
+RSS feed structure report
+source file: /home/agnav/reserve/newsdigest/source.yaml
+feeds: 5
+
+==============================================================================
+manorama — Manorama Online
+URL: https://www.onmanorama.com/kerala.feeds.onmrss.xml
+feed.version: rss20
+feed.bozo: False
+HTTP status: 200
+entries: 10
+
+First entry: Distrust in Kasaragod Congress: MP parks ₹25 lakh for Periya memorial in AICC account to bypass DCC chief
+  entry.keys(): ['title', 'title_detail', 'links', 'link', 'summary', 'summary_detail', 'published', 'published_parsed', 'id', 'guidislink', 'tags', 'media_thumbnail', 'href']
+  Field presence:
+    id               : yes
+    published_parsed : yes (2026-11-16 10:58:34)
+    summary          : yes
+    content          : no (key absent)
+  summary length: 233 chars (short teaser), text/html
+  content       : MISSING
+  note: only summary is populated
+
+==============================================================================
+kerala_kaumudi_thiruvananthapuram — Kerala Kaumudi
+URL: https://www.keralakaumudi.com/rss/local/thiruvananthapuram
+feed.version: rss20
+feed.bozo: False
+HTTP status: 200
+entries: 50
+
+First entry: പെണ്ണുകാണൽ ചടങ്ങിൽ യുവാവിന്റെ മാമനായി എത്തി; ഒടുവിൽ വീണത് വമ്പൻ കെണിയിൽ
+  entry.keys(): ['title', 'title_detail', 'summary', 'summary_detail', 'links', 'link', 'id', 'guidislink', 'published', 'published_parsed', 'media_content', 'media_thumbnail', 'href']
+  Field presence:
+    id               : yes
+    published_parsed : yes (2026-11-16 12:35:11)
+    summary          : yes
+    content          : no (key absent)
+  summary length: 218 chars (short teaser), text/html
+  content       : MISSING
+  note: only summary is populated
+
+==============================================================================
+janmabhumi_kollam — Janmabhumi
+URL: https://janabhoominews.com/rss/category/kollam-3
+feed.version: rss20
+feed.bozo: False
+HTTP status: 200
+entries: 192
+
+First entry: വി.എച്ച്.എസ്.ഇ. കൊല്ലം മേഖലവൊക്കേഷണൽ സ്കിൽ ഫെസ്റ്റ് അഞ്ച്, ആറ് തീയതികളിൽ കൊട്ടാരക്കരയിൽ നടത്തും.
+  entry.keys(): ['title', 'title_detail', 'links', 'link', 'id', 'guidislink', 'summary', 'summary_detail', 'published', 'published_parsed', 'authors', 'author', 'author_detail', 'media_keywords']
+  Field presence:
+    id               : yes
+    published_parsed : yes (2026-11-02 00:28:43)
+    summary          : yes (empty)
+    content          : no (key absent)
+  summary length: MISSING
+  content       : MISSING
+  note: summary and content are both empty or absent
+
+==============================================================================
+indian_express_kerala — The Indian Express
+URL: https://indianexpress.com/section/india/kerala/feed/
+feed.version: rss20
+feed.bozo: False
+HTTP status: 200
+entries: 200
+
+First entry: Kerala doctor suicide: Police arrest friend who backed out of marriage
+  entry.keys(): ['title', 'title_detail', 'links', 'link', 'authors', 'author', 'published', 'published_parsed', 'tags', 'id', 'guidislink', 'summary', 'summary_detail', 'content', 'post-id', 'media_thumbnail', 'href', 'media_content']
+  Field presence:
+    id               : yes
+    published_parsed : yes (2023-12-07 06:50:06)
+    summary          : yes (empty)
+    content          : yes
+  summary length: MISSING
+  content       : present but empty (1 block(s), 0 chars, type=text/html)
+  note: summary and content are both empty or absent
+
+==============================================================================
+the_hindu_kerala — The Hindu
+URL: https://www.thehindu.com/news/national/kerala/?service=rss
+feed.version: rss20
+feed.bozo: False
+HTTP status: 200
+entries: 60
+
+First entry: Keralam govt ready for talks with LPST rank holders’ leader Valarmathi: Minister Samsudheen
+  entry.keys(): ['title', 'title_detail', 'summary', 'summary_detail', 'links', 'link', 'id', 'guidislink', 'tags', 'published', 'published_parsed', 'media_content']
+  Field presence:
+    id               : yes
+    published_parsed : yes (2026-11-16 11:26:08)
+    summary          : yes
+    content          : no (key absent)
+  summary length: 139 chars (short teaser), text/html
+  content       : MISSING
+  note: only summary is populated

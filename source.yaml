@@ -1,0 +1,47 @@
+sources:
+  - key: manorama_kerala
+    name: Onmanorama
+    url: https://www.onmanorama.com/kerala.feeds.onmrss.xml
+    language: en
+    scope: state              
+    district_from: tags       
+    has_summary: true
+    id_field: id              
+
+  - key: indian_express_tvm
+    name: The Indian Express (Thiruvananthapuram)
+    url: https://indianexpress.com/section/cities/thiruvananthapuram/feed/
+    language: en
+    scope: district
+    district: thiruvananthapuram
+    district_from: null       
+    has_summary: false
+    id_field: id            
+    etag: true
+
+  # - key: the_hindu_kerala
+  #   name: The Hindu
+  #   url: https://www.thehindu.com/news/national/kerala/?service=rss
+  #   language: en
+  #   scope: state
+  #   district_from: tags       
+  #   has_summary: true
+  #   id_field: id
+
+  # - key: kaumudi_tvm
+  #   name: Kerala Kaumudi
+  #   url: https://www.keralakaumudi.com/rss/local/thiruvananthapuram
+  #   language: ml
+  #   scope: district
+  #   district: thiruvananthapuram   
+  #   has_summary: true
+  #   id_field: id
+
+  # - key: janmabhumi_kollam
+  #   name: Janmabhumi
+  #   url: https://janabhoominews.com/rss/category/kollam-3
+  #   language: ml
+  #   scope: district
+  #   district: kollam
+  #   has_summary: false
+  #   id_field: id
