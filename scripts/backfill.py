@@ -32,7 +32,7 @@ from pathlib import Path
 
 from newsdigest.config import DEFAULT_SOURCE, load_sources
 from newsdigest.db import get_session, init_db
-from newsdigest.pipeline.ingest import build_feeds, ingest_feed, now_utc
+from newsdigest.pipeline.ingestion.ingest import build_feeds, ingest_feed, now_utc
 
 
 def cutoff_from(args: argparse.Namespace) -> datetime:

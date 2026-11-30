@@ -14,9 +14,9 @@ the last ETag seen for the feed is stored on its ``sources`` row and sent as
 ``If-None-Match``, so an unchanged feed answers 304 and costs one request.
 
 Usage:
-    uv run python -m newsdigest.pipeline.ingest
-    uv run python -m newsdigest.pipeline.ingest --only kaumudi_tvm --dry-run
-    uv run python -m newsdigest.pipeline.ingest --max-age-days 7
+    uv run python -m newsdigest.pipeline.ingestion.ingest
+    uv run python -m newsdigest.pipeline.ingestion.ingest --only kaumudi_tvm --dry-run
+    uv run python -m newsdigest.pipeline.ingestion.ingest --max-age-days 7
 """
 
 from __future__ import annotations
@@ -38,11 +38,8 @@ from sqlalchemy.orm import Session
 from newsdigest.config import DEFAULT_SOURCE, load_sources
 from newsdigest.db import get_session, init_db
 from newsdigest.models import Article, Source
+from newsdigest.pipeline import USER_AGENT
 
-USER_AGENT = (
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
-)
 TIMEOUT = 30
 
 # Canonical Kerala district keys, lowercase to match source.yaml `district`.

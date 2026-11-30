@@ -24,7 +24,8 @@ from sqlalchemy import select
 from newsdigest import db as newsdigest_db
 from newsdigest.db import get_session, init_db
 from newsdigest.models import Article, Source
-from newsdigest.pipeline import extract_article as ex
+from newsdigest.pipeline.extraction import extract_article as ex
+from newsdigest.pipeline.extraction import fetch_status as fs
 
 
 @pytest.fixture(autouse=True)
@@ -37,18 +38,28 @@ def temp_database():
     init_db(drop=True)
 
 
+SAMPLE_HTML = b"""<html><head><title>Kerala story</title></head><body><article>
+<h1>Kerala story</h1>
+<p>Officials in Thiruvananthapuram said on Friday that the state government would review the proposal before the next assembly session begins.</p>
+<p>The minister added that a decision would be announced after consultations with district collectors and the concerned departments.</p>
+<p>Opposition parties demanded a statement in the house and said the delay had left residents without clear answers.</p>
+</article></body></html>"""
+
+
 class FakeResponse:
-    def __init__(self, content: bytes = b"<html><body><p>Body</p></body></html>", status: int = 200):
+    def __init__(
+        self,
+        content: bytes = SAMPLE_HTML,
+        status: int = 200,
+        headers: dict[str, str] | None = None,
+    ):
         self.content = content
         self.status_code = status
+        self.headers = headers if headers is not None else {"content-type": "text/html; charset=utf-8"}
 
-    def raise_for_status(self) -> None:
-        if self.status_code >= 400:
-            raise httpx.HTTPStatusError(
-                f"HTTP {self.status_code}",
-                request=httpx.Request("GET", "https://example.test"),
-                response=httpx.Response(self.status_code),
-            )
+    @property
+    def text(self) -> str:
+        return self.content.decode("utf-8", "replace")
 
 
 class FakeClient:
@@ -103,10 +114,13 @@ def make_articles(count: int, *, status: str = ex.STATUS_PENDING) -> list[int]:
     return ids
 
 
-def statuses() -> dict[int, tuple[str, str | None]]:
+def rows() -> dict[int, tuple[str, str | None, str | None]]:
+    """id -> (extraction_status, fetch_status, text)."""
     with get_session() as session:
-        rows = session.execute(select(Article.id, Article.extraction_status, Article.text)).all()
-    return {row.id: (row.extraction_status, row.text) for row in rows}
+        result = session.execute(
+            select(Article.id, Article.extraction_status, Article.fetch_status, Article.text)
+        ).all()
+    return {row.id: (row.extraction_status, row.fetch_status, row.text) for row in result}
 
 
 def run(client: FakeClient, **kwargs) -> ex.Stats:
@@ -124,9 +138,9 @@ def test_processes_every_pending_article_in_batches(monkeypatch, capsys):
     assert stats.done == 25
     assert "batch   1: 20 pending article(s)" in output
     assert "batch   2: 5 pending article(s)" in output
-    assert len(client.calls) == 25
     assert "HTTP 200" in output
-    assert all(statuses()[article_id] == ("done", "extracted body") for article_id in ids)
+    assert len(client.calls) == 25
+    assert all(rows()[article_id] == ("done", fs.FETCH_SUCCESS, "extracted body") for article_id in ids)
 
 
 def test_concurrency_is_capped_by_the_semaphore(monkeypatch):
@@ -164,10 +178,10 @@ def test_one_failed_article_does_not_stop_the_batch(monkeypatch):
 
     stats = run(FakeClient(handler), batch_size=20, concurrency=2)
 
-    rows = statuses()
+    stored = rows()
     assert (stats.done, stats.failed) == (3, 1)
-    assert rows[ids[1]] == ("failed", None)
-    assert all(rows[article_id][0] == "done" for article_id in (ids[0], ids[2], ids[3]))
+    assert stored[ids[1]] == ("failed", fs.FETCH_NETWORK_ERROR, None)
+    assert all(stored[article_id][0] == "done" for article_id in (ids[0], ids[2], ids[3]))
 
 
 def test_empty_extraction_marks_the_row_empty(monkeypatch):
@@ -177,7 +191,7 @@ def test_empty_extraction_marks_the_row_empty(monkeypatch):
     stats = run(FakeClient())
 
     assert (stats.empty, stats.done) == (2, 0)
-    assert all(statuses()[article_id] == ("empty", None) for article_id in ids)
+    assert all(rows()[article_id] == ("empty", fs.FETCH_SUCCESS, None) for article_id in ids)
 
 
 def test_http_errors_are_marked_failed(monkeypatch, capsys):
@@ -187,8 +201,29 @@ def test_http_errors_are_marked_failed(monkeypatch, capsys):
     stats = run(FakeClient(lambda url: FakeResponse(status=404)))
 
     assert stats.failed == 1
-    assert statuses()[ids[0]] == ("failed", None)
+    assert rows()[ids[0]] == ("failed", fs.FETCH_NOT_FOUND, None)
     assert "HTTP 404" in capsys.readouterr().out
+
+
+def test_blocked_response_is_recorded(monkeypatch):
+    monkeypatch.setattr(ex, "extract_text", lambda html, url: "text")
+    ids = make_articles(1)
+    blocked = b"<html><head><title>Access Denied</title></head><body></body></html>"
+
+    run(FakeClient(lambda url: FakeResponse(content=blocked, status=403)))
+
+    assert rows()[ids[0]] == ("failed", fs.FETCH_BLOCKED, None)
+
+
+def test_challenge_page_with_200_is_not_extracted(monkeypatch):
+    monkeypatch.setattr(ex, "extract_text", lambda html, url: "should not be used")
+    ids = make_articles(1)
+    challenge = b"<html><head><title>Just a moment...</title></head><body></body></html>"
+
+    stats = run(FakeClient(lambda url: FakeResponse(content=challenge)))
+
+    assert stats.failed == 1
+    assert rows()[ids[0]] == ("failed", fs.FETCH_BLOCKED, None)
 
 
 def test_only_pending_rows_are_processed(monkeypatch):
@@ -199,10 +234,10 @@ def test_only_pending_rows_are_processed(monkeypatch):
 
     run(FakeClient())
 
-    rows = statuses()
-    assert rows[pending] == ("done", "new text")
-    assert rows[done][0] == "done"
-    assert rows[failed] == ("failed", None)
+    stored = rows()
+    assert stored[pending] == ("done", fs.FETCH_SUCCESS, "new text")
+    assert stored[done][0] == "done"
+    assert stored[failed] == ("failed", None, None)
 
 
 def test_terminal_failures_are_not_retried(monkeypatch):
@@ -221,22 +256,29 @@ def test_terminal_failures_are_not_retried(monkeypatch):
     assert len(client.calls) == 1, "failed rows are terminal until a retry pass exists"
 
 
+def test_failure_reasons_are_summarised(monkeypatch):
+    monkeypatch.setattr(ex, "extract_text", lambda html, url: "text")
+    make_articles(3)
+
+    def handler(url: str):
+        if url.endswith("/article/0"):
+            return FakeResponse(status=403)
+        if url.endswith("/article/1"):
+            return FakeResponse(status=429)
+        return FakeResponse()
+
+    client = FakeClient(handler)
+    stats = run(client)
+
+    assert stats.failed == 2
+    assert stats.reasons == {"blocked": 1, "rate_limited": 1}
+
+
 def test_real_trafilatura_extraction():
-    html = b"""<html><head><title>Story</title></head><body>
-    <nav>home | kerala | sports</nav>
-    <article>
-      <h1>Kerala story</h1>
-      <p>Officials in Thiruvananthapuram said on Friday that the state government
-      would review the proposal before the next assembly session begins.</p>
-      <p>The minister added that a decision would be announced after consultations
-      with district collectors and the concerned departments.</p>
-    </article>
-    <footer>copyright notice</footer>
-    </body></html>"""
     make_articles(1)
 
-    stats = run(FakeClient(lambda url: FakeResponse(content=html)))
+    stats = run(FakeClient())
 
     assert stats.done == 1
-    text = next(iter(statuses().values()))[1]
+    text = next(iter(rows().values()))[2]
     assert text is not None and "Thiruvananthapuram" in text

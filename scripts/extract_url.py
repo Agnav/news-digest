@@ -14,8 +14,9 @@ import sys
 
 import httpx
 
-from newsdigest.pipeline.extract_article import ACCEPT, TIMEOUT, extract_text
-from newsdigest.pipeline.ingest import USER_AGENT
+from newsdigest.pipeline import USER_AGENT
+from newsdigest.pipeline.extraction.extract_article import ACCEPT, TIMEOUT, extract_text
+from newsdigest.pipeline.extraction.fetch_status import FETCH_SUCCESS, classify_response
 
 
 def main() -> int:
@@ -39,12 +40,14 @@ def main() -> int:
 
     print(f"URL      {args.url}")
     print(f"STATUS   {response.status_code}")
+    fetch_status = classify_response(response)
+    print(f"FETCH    {fetch_status}")
     for name, value in response.headers.items():
         print(f"  {name}: {value}")
     print()
 
-    if response.status_code >= 400:
-        print(f"ERROR: HTTP {response.status_code}", file=sys.stderr)
+    if fetch_status != FETCH_SUCCESS:
+        print(f"ERROR: fetch classified as {fetch_status}", file=sys.stderr)
         return 1
 
     text = extract_text(response.content, str(response.url))

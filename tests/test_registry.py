@@ -21,7 +21,7 @@ from newsdigest import db as newsdigest_db
 from newsdigest.config import DEFAULT_SOURCE, load_sources
 from newsdigest.db import get_session, init_db
 from newsdigest.models import Source
-from newsdigest.pipeline import ingest
+from newsdigest.pipeline.ingestion import ingest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import seed_sources  # noqa: E402  (scripts/ is not a package)

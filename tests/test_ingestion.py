@@ -30,7 +30,7 @@ from sqlalchemy import func, select
 from newsdigest import db as newsdigest_db
 from newsdigest.db import get_session, init_db
 from newsdigest.models import Article, Source
-from newsdigest.pipeline import ingest
+from newsdigest.pipeline.ingestion import ingest
 
 
 @pytest.fixture(autouse=True)

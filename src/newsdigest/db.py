@@ -59,20 +59,28 @@ def init_db(*, drop: bool = False) -> None:
 
 
 def _add_missing_columns() -> None:
-    """Add columns to existing tables, which ``create_all`` leaves untouched.
+    """Add nullable columns to existing tables; ``create_all`` never alters them.
 
-    ``sources.etag`` was added after the database was first created; without
-    this the ingestion CLI fails on an existing ``newsdigest.db``. Only DDL
-    lives here -- queries stay in the ORM.
+    Columns added after the database was first created (``sources.etag``,
+    ``articles.fetch_status``) need an ``ALTER TABLE`` on an existing DB. Only
+    nullable columns are handled here; anything else needs a real migration.
+    Only DDL lives here -- queries stay in the ORM.
     """
     inspector = inspect(engine)
-    if "sources" not in inspector.get_table_names():
-        return
+    existing_tables = set(inspector.get_table_names())
 
-    columns = {column["name"] for column in inspector.get_columns("sources")}
-    if "etag" not in columns:
-        with engine.begin() as connection:
-            connection.execute(text("ALTER TABLE sources ADD COLUMN etag VARCHAR"))
+    for table in Base.metadata.sorted_tables:
+        if table.name not in existing_tables:
+            continue
+        present = {column["name"] for column in inspector.get_columns(table.name)}
+        for column in table.columns:
+            if column.name in present or not column.nullable:
+                continue
+            column_type = column.type.compile(dialect=engine.dialect)
+            with engine.begin() as connection:
+                connection.execute(
+                    text(f'ALTER TABLE {table.name} ADD COLUMN "{column.name}" {column_type}')
+                )
 
 
 @contextmanager

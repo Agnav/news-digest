@@ -6,26 +6,34 @@ article is its own task; a semaphore caps concurrent HTTP requests at
 Each outcome is committed on its own, so a crash mid-run keeps the work already
 done.
 
-State machine (``articles.extraction_status``)::
+Two columns are written per article:
 
-    pending --+--> done    (text saved)
-              +--> empty   (page fetched, Trafilatura found no article body)
-              +--> failed  (network/HTTP error or extraction crash)
+``fetch_status`` -- how the request went, from
+:mod:`newsdigest.pipeline.extraction.fetch_status`
+    (``success``, ``blocked``, ``rate_limited``, ``not_found``, ``server_error``,
+    ``network_error``, ``invalid_response``). ``NULL`` until a fetch is made.
 
-Only ``pending`` rows are picked up, so the other three are terminal. Failures
-are recorded rather than retried; a retry pass can be added later without
-changing the states.
+``extraction_status`` -- what happened to the text::
+
+    pending --+--> done    (text saved; fetch_status is success)
+              +--> empty   (usable HTML, Trafilatura found no article body)
+              +--> failed  (fetch_status is not success, or the extractor crashed)
+
+Only ``pending`` rows are picked up, so the others are terminal. Failures are
+recorded rather than retried; a retry pass can be added later without changing
+the states.
 
 Usage:
-    uv run python -m newsdigest.pipeline.extract_article
-    uv run python -m newsdigest.pipeline.extract_article --batch-size 50 --concurrency 8
+    uv run python -m newsdigest.pipeline.extraction.extract_article
+    uv run python -m newsdigest.pipeline.extraction.extract_article --batch-size 50 --concurrency 8
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field
 
 import httpx
 import trafilatura
@@ -33,7 +41,12 @@ from sqlalchemy import select
 
 from newsdigest.db import get_session, init_db
 from newsdigest.models import Article
-from newsdigest.pipeline.ingest import USER_AGENT
+from newsdigest.pipeline import USER_AGENT
+from newsdigest.pipeline.extraction.fetch_status import (
+    FETCH_NETWORK_ERROR,
+    FETCH_SUCCESS,
+    classify_response,
+)
 
 BATCH_SIZE = 20
 CONCURRENCY = 5
@@ -51,6 +64,7 @@ class Stats:
     done: int = 0
     empty: int = 0
     failed: int = 0
+    reasons: Counter[str] = field(default_factory=Counter)
 
     @property
     def processed(self) -> int:
@@ -60,6 +74,7 @@ class Stats:
         self.done += other.done
         self.empty += other.empty
         self.failed += other.failed
+        self.reasons.update(other.reasons)
 
 
 def pending_articles(limit: int) -> list[tuple[int, str]]:
@@ -67,20 +82,26 @@ def pending_articles(limit: int) -> list[tuple[int, str]]:
     with get_session() as session:
         rows = session.execute(
             select(Article.id, Article.url)
-            .where(Article.extraction_status == STATUS_DONE)
+            .where(Article.extraction_status == STATUS_PENDING)
             .order_by(Article.published_at.desc(), Article.id)
             .limit(limit)
         ).all()
     return [(row.id, row.url) for row in rows]
 
 
-def save(article_id: int, status: str, text: str | None = None) -> None:
+def save(
+    article_id: int,
+    status: str,
+    fetch_status: str,
+    text: str | None = None,
+) -> None:
     """Persist one article's outcome in its own transaction."""
     with get_session() as session:
         article = session.get(Article, article_id)
         if article is None:
             return
         article.extraction_status = status
+        article.fetch_status = fetch_status
         article.text = text
 
 
@@ -100,32 +121,39 @@ async def extract_one(
     semaphore: asyncio.Semaphore,
     article_id: int,
     url: str,
-) -> str:
-    """Fetch and extract one article. Returns its terminal status; never raises."""
-    http_status: int | None = None
+) -> tuple[str, str]:
+    """Fetch and extract one article. Returns ``(extraction_status, fetch_status)``."""
     try:
         async with semaphore:
             response = await client.get(url)
-        http_status = response.status_code
-        response.raise_for_status()
+    except httpx.RequestError as exc:  # connection, TLS, timeout, too many redirects
+        save(article_id, STATUS_FAILED, FETCH_NETWORK_ERROR)
+        print(f"extract  {article_id}: failed (network_error: {type(exc).__name__})")
+        return STATUS_FAILED, FETCH_NETWORK_ERROR
+
+    fetch_status = classify_response(response)
+    if fetch_status != FETCH_SUCCESS:
+        save(article_id, STATUS_FAILED, fetch_status)
+        print(f"extract  {article_id}: failed (HTTP {response.status_code}, {fetch_status})")
+        return STATUS_FAILED, fetch_status
+
+    try:
         # Bytes, not text: Trafilatura detects the encoding itself, which matters
         # for Malayalam pages served as anything other than UTF-8.
         text = await asyncio.to_thread(extract_text, response.content, url)
-    except Exception as exc:  # HTTP, TLS, decoding and extractor errors alike
-        save(article_id, STATUS_FAILED)
-        reason = f"HTTP {http_status}" if http_status is not None else type(exc).__name__
-        message = str(exc).splitlines()[0] if str(exc) else ""
-        print(f"extract  {article_id}: failed ({reason}: {message})")
-        return STATUS_FAILED
+    except Exception as exc:  # extractor crash should not take down the batch
+        save(article_id, STATUS_FAILED, FETCH_SUCCESS)
+        print(f"extract  {article_id}: failed (extractor: {type(exc).__name__})")
+        return STATUS_FAILED, FETCH_SUCCESS
 
     if not text:
-        save(article_id, STATUS_EMPTY)
-        print(f"extract  {article_id}: empty (HTTP {http_status}, no readable body)")
-        return STATUS_EMPTY
+        save(article_id, STATUS_EMPTY, FETCH_SUCCESS)
+        print(f"extract  {article_id}: empty (HTTP {response.status_code}, no readable body)")
+        return STATUS_EMPTY, FETCH_SUCCESS
 
-    save(article_id, STATUS_DONE, text)
-    print(f"extract  {article_id}: done (HTTP {http_status}, {len(text)} chars)")
-    return STATUS_DONE
+    save(article_id, STATUS_DONE, FETCH_SUCCESS, text)
+    print(f"extract  {article_id}: done (HTTP {response.status_code}, {len(text)} chars)")
+    return STATUS_DONE, FETCH_SUCCESS
 
 
 async def process_batch(
@@ -134,18 +162,20 @@ async def process_batch(
     batch: list[tuple[int, str]],
 ) -> Stats:
     """Run one batch; the semaphore decides how many requests are in flight."""
-    statuses = await asyncio.gather(
+    outcomes = await asyncio.gather(
         *(extract_one(client, semaphore, article_id, url) for article_id, url in batch)
     )
 
     stats = Stats()
-    for status in statuses:
+    for status, fetch_status in outcomes:
         if status == STATUS_DONE:
             stats.done += 1
         elif status == STATUS_EMPTY:
             stats.empty += 1
         else:
             stats.failed += 1
+            reason = fetch_status if fetch_status != FETCH_SUCCESS else "extractor"
+            stats.reasons[reason] += 1
     return stats
 
 
@@ -214,7 +244,12 @@ def main() -> int:
     totals = asyncio.run(
         extract_pending(batch_size=args.batch_size, concurrency=args.concurrency)
     )
-    print(f"extract: {totals.done} done, {totals.empty} empty, {totals.failed} failed")
+
+    summary = f"extract: {totals.done} done, {totals.empty} empty, {totals.failed} failed"
+    if totals.reasons:
+        detail = ", ".join(f"{reason}={count}" for reason, count in totals.reasons.most_common())
+        summary += f" ({detail})"
+    print(summary)
     return 1 if totals.failed and not totals.done else 0
 
 

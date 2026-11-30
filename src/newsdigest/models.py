@@ -47,5 +47,8 @@ class Article(Base):
     topics: Mapped[list[str] | None] = mapped_column(JSON)
     text: Mapped[str | None] = mapped_column(Text)
     extraction_status: Mapped[str] = mapped_column(default="pending", index=True)
+    # Why the page could not be read: success/blocked/rate_limited/not_found/
+    # server_error/network_error/invalid_response. NULL until a fetch is made.
+    fetch_status: Mapped[str | None]
 
     source: Mapped[Source] = relationship(back_populates="articles")
